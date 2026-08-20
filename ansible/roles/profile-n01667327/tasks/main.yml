@@ -1,0 +1,14 @@
+---
+- name: Add project identification line to system profile
+  ansible.builtin.lineinfile:
+    path: /etc/profile
+    line: "#Test block added by Ansible......{{ profile_username }}"
+    state: present
+    insertafter: EOF
+
+- name: Add TMOUT configuration to system profile
+  ansible.builtin.lineinfile:
+    path: /etc/profile
+    line: "export TMOUT={{ profile_timeout }}"
+    state: present
+    insertafter: EOF

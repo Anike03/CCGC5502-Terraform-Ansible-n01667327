@@ -1,0 +1,118 @@
+---
+- name: Install disk management packages
+  ansible.builtin.package:
+    name:
+      - parted
+      - xfsprogs
+      - e2fsprogs
+    state: present
+
+- name: Wait for the Azure 10GB data disk
+  ansible.builtin.shell: |
+    for attempt in $(seq 1 60); do
+
+      if [ -e /dev/disk/azure/scsi1/lun0 ]; then
+        readlink -f /dev/disk/azure/scsi1/lun0
+        exit 0
+      fi
+
+      disk=$(lsblk -b -dn -o NAME,SIZE,TYPE | \
+        awk '$3=="disk" && $2==10737418240 {print "/dev/"$1; exit}')
+
+      if [ -n "$disk" ]; then
+        echo "$disk"
+        exit 0
+      fi
+
+      sleep 10
+    done
+
+    echo "Unable to find Azure 10GB data disk" >&2
+    exit 1
+  args:
+    executable: /bin/bash
+  register: detected_data_disk
+  changed_when: false
+
+- name: Store data disk device
+  ansible.builtin.set_fact:
+    data_disk_device: "{{ detected_data_disk.stdout_lines[-1] | trim }}"
+
+- name: Create 4GB partition
+  community.general.parted:
+    device: "{{ data_disk_device }}"
+    label: gpt
+    number: 1
+    state: present
+    part_start: 1MiB
+    part_end: 4097MiB
+
+- name: Create 5GB partition
+  community.general.parted:
+    device: "{{ data_disk_device }}"
+    label: gpt
+    number: 2
+    state: present
+    part_start: 4097MiB
+    part_end: 9217MiB
+
+- name: Refresh Linux partition table
+  ansible.builtin.command:
+    cmd: "partprobe {{ data_disk_device }}"
+  changed_when: false
+
+- name: Wait for partition devices
+  ansible.builtin.pause:
+    seconds: 2
+
+- name: Discover data disk partitions
+  ansible.builtin.shell: |
+    lsblk -lnpo NAME,TYPE "{{ data_disk_device }}" | \
+      awk '$2=="part" {print $1}'
+  args:
+    executable: /bin/bash
+  register: detected_partitions
+  changed_when: false
+
+- name: Store partition device names
+  ansible.builtin.set_fact:
+    part1_device: "{{ detected_partitions.stdout_lines[0] }}"
+    part2_device: "{{ detected_partitions.stdout_lines[1] }}"
+
+- name: Create XFS filesystem on partition 1
+  community.general.filesystem:
+    fstype: xfs
+    dev: "{{ part1_device }}"
+
+- name: Create EXT4 filesystem on partition 2
+  community.general.filesystem:
+    fstype: ext4
+    dev: "{{ part2_device }}"
+
+- name: Obtain partition 1 UUID
+  ansible.builtin.command:
+    cmd: "blkid -s UUID -o value {{ part1_device }}"
+  register: part1_uuid
+  changed_when: false
+
+- name: Obtain partition 2 UUID
+  ansible.builtin.command:
+    cmd: "blkid -s UUID -o value {{ part2_device }}"
+  register: part2_uuid
+  changed_when: false
+
+- name: Persistently mount XFS partition on part1
+  ansible.posix.mount:
+    path: "{{ part1_mount }}"
+    src: "UUID={{ part1_uuid.stdout }}"
+    fstype: xfs
+    opts: defaults
+    state: mounted
+
+- name: Persistently mount EXT4 partition on part2
+  ansible.posix.mount:
+    path: "{{ part2_mount }}"
+    src: "UUID={{ part2_uuid.stdout }}"
+    fstype: ext4
+    opts: defaults
+    state: mounted

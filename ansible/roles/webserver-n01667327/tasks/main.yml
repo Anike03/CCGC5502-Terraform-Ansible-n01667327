@@ -1,0 +1,59 @@
+---
+- name: Install Apache web server
+  ansible.builtin.package:
+    name: httpd
+    state: present
+  notify: Start Apache
+
+- name: Create generated directory on automation server
+  ansible.builtin.file:
+    path: "{{ playbook_dir }}/generated"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: Create VM HTML file on automation server
+  ansible.builtin.copy:
+    content: "{{ node_fqdn }}\n"
+    dest: "{{ playbook_dir }}/generated/{{ inventory_hostname }}.html"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+
+- name: Copy VM-specific page to Apache document root
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/generated/{{ inventory_hostname }}.html"
+    dest: "{{ web_root }}/index.html"
+    owner: root
+    group: root
+    mode: "{{ web_file_mode }}"
+  notify: Start Apache
+
+- name: Disable HTTP keepalive for load balancer demonstration
+  ansible.builtin.copy:
+    content: "KeepAlive Off\n"
+    dest: /etc/httpd/conf.d/ccgc5502.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Apache
+
+- name: Install firewalld
+  ansible.builtin.package:
+    name: firewalld
+    state: present
+
+- name: Ensure firewalld is running and enabled
+  ansible.builtin.service:
+    name: firewalld
+    state: started
+    enabled: true
+
+- name: Allow HTTP through firewalld
+  ansible.posix.firewalld:
+    service: http
+    permanent: true
+    immediate: true
+    state: enabled

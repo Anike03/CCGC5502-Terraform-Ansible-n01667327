@@ -1,0 +1,12 @@
+---
+- name: Start Apache
+  ansible.builtin.service:
+    name: httpd
+    state: started
+    enabled: true
+
+- name: Restart Apache
+  ansible.builtin.service:
+    name: httpd
+    state: restarted
+    enabled: true

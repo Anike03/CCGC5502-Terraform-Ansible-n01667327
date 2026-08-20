@@ -1,0 +1,10 @@
+---
+cloud_group: cloudadmins
+additional_group: wheel
+
+project_users:
+  - user100
+  - user200
+  - user300
+
+user100_local_key: "{{ playbook_dir }}/keys/user100_vm1"

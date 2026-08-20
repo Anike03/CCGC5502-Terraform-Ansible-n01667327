@@ -1,0 +1,64 @@
+---
+- name: Create cloudadmins group
+  ansible.builtin.group:
+    name: "{{ cloud_group }}"
+    state: present
+
+- name: Ensure wheel group exists
+  ansible.builtin.group:
+    name: "{{ additional_group }}"
+    state: present
+
+- name: Create project users and generate SSH keys
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups:
+      - "{{ cloud_group }}"
+      - "{{ additional_group }}"
+    append: true
+    create_home: true
+    shell: /bin/bash
+    generate_ssh_key: true
+    ssh_key_type: rsa
+    ssh_key_bits: 2048
+    ssh_key_file: .ssh/id_rsa
+    ssh_key_passphrase: ""
+    state: present
+  loop: "{{ project_users }}"
+
+- name: Read generated public keys
+  ansible.builtin.slurp:
+    src: "/home/{{ item }}/.ssh/id_rsa.pub"
+  loop: "{{ project_users }}"
+  register: generated_public_keys
+
+- name: Add generated public keys to authorized_keys
+  ansible.posix.authorized_key:
+    user: "{{ item.item }}"
+    key: "{{ item.content | b64decode }}"
+    state: present
+  loop: "{{ generated_public_keys.results }}"
+
+- name: Create local key directory
+  ansible.builtin.file:
+    path: "{{ playbook_dir }}/keys"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: Download user100 private key from VM1
+  ansible.builtin.fetch:
+    src: /home/user100/.ssh/id_rsa
+    dest: "{{ user100_local_key }}"
+    flat: true
+  when: inventory_hostname == "vm1"
+
+- name: Secure downloaded user100 private key
+  ansible.builtin.file:
+    path: "{{ user100_local_key }}"
+    mode: "0600"
+  delegate_to: localhost
+  become: false
+  run_once: true

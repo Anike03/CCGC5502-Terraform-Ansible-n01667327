@@ -1,0 +1,11 @@
+---
+- name: Configure CCGC 5502 Linux virtual machines
+  hosts: linux
+  become: true
+  gather_facts: true
+
+  roles:
+    - profile-n01667327
+    - user-n01667327
+    - datadisk-n01667327
+    - webserver-n01667327
